@@ -180,9 +180,7 @@ private fun AccountHome(state: PageViewState) {
 
     fun displayInstant(value: Instant?): String {
         val local = value?.atZone(zoneId)?.toLocalDateTime() ?: return ""
-        return DateTimeFormatters.formatDateTime(local, environment.locale)
-        // return DateTimeFormatters.formatDate(local.toLocalDate(), environment.locale) + " " +
-        //     "%02d:%02d:%02d".format(Locale.ROOT, local.hour, local.minute, local.second)
+        return DateTimeFormatters.formatDateTime(local)
     }
 
     val duration = if (startInstant != null && endInstant != null) {
