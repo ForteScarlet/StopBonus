@@ -2,6 +2,7 @@ package database
 
 import database.sql.StopBonusDatabase
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.file.Files
@@ -146,8 +147,8 @@ internal class StorageManager(
             "迁移备份缺失或已变化，请重新导入后确认"
         }
         validate(pendingFile)
-        withLegacyDatabase(source) {
-            check(sha256(source) == metadata.digest) { "旧库已有变化，请重新导入后确认" }
+        withLegacySource(source) { channel ->
+            check(sha256(channel) == metadata.digest) { "旧库已有变化，请重新导入后确认" }
             rememberActive(metadata.instanceId)
             connectSqlite(pendingFile, "rw").use { connection ->
                 connection.createStatement().use { it.executeUpdate("UPDATE storage_metadata SET activated = 1 WHERE id = 1") }
@@ -359,15 +360,15 @@ private fun forceDirectory(path: Path) {
     FileChannel.open(path).use { it.force(true) }
 }
 
-internal fun sha256(path: Path): String {
+internal fun sha256(path: Path): String = FileChannel.open(path).use { sha256(it) }
+
+internal fun sha256(channel: FileChannel): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    Files.newInputStream(path).use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val count = input.read(buffer)
-            if (count == -1) break
-            digest.update(buffer, 0, count)
-        }
+    val buffer = ByteBuffer.allocate(64 * 1024)
+    channel.position(0)
+    while (channel.read(buffer) != -1) {
+        digest.update(buffer.flip())
+        buffer.clear()
     }
     return HexFormat.of().formatHex(digest.digest())
 }

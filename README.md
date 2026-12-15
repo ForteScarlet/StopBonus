@@ -26,7 +26,7 @@
 Windows 默认使用 `%USERPROFILE%\AppData\Local\StopBonus\data`，
 MacOS 和 Linux 通常使用 `~/StopBonus/data`。
 
-SQLite 数据库文件为 `bonus.sqlite`。应用菜单中的「数据库 → 备份与恢复」可以创建和恢复完整备份。
+SQLite 数据库文件为 `bonus.sqlite`。在 Windows 上，点击欢迎页左下角的「备份与恢复」即可创建或恢复完整备份。macOS 和 Linux 用户可从菜单「数据库 → 备份与恢复」进入。
 
 **如何使用**
 

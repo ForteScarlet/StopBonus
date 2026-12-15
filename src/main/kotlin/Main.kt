@@ -47,6 +47,7 @@ import java.nio.file.Path
 import kotlin.io.path.Path
 import kotlin.system.exitProcess
 import javax.swing.JOptionPane
+import kotlin.time.Duration.Companion.milliseconds
 
 
 private const val APPID = "love.forte.bonus.bonus_self_desktop"
@@ -262,8 +263,10 @@ private fun runPrimary(instance: SingleInstance) {
                     for (ignored in instance.activations) {
                         if (instance.closing) continue
                         winState.isMinimized = false
-                        withTimeoutOrNull(2_000) {
-                            while (!window.isShowing || window.extendedState and Frame.ICONIFIED != 0) delay(16)
+                        withTimeoutOrNull(2_000.milliseconds) {
+                            while (!window.isShowing || window.extendedState and Frame.ICONIFIED != 0) {
+                                delay(16.milliseconds)
+                            }
                             val target = window.ownedWindows
                                 .filterIsInstance<Dialog>()
                                 .lastOrNull { it.isModal && it.isShowing } ?: window
@@ -316,22 +319,26 @@ private fun runPrimary(instance: SingleInstance) {
                     }
                     Unit
                 }
-                if (currentDatabase != null) {
+                fun openBackupAndRestore() {
+                    if (currentDatabase == null || closingDatabase || updates.state.value.installing) return
+                    closingDatabase = true
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { currentDatabase.close() }
+                        } finally {
+                            autoOpenStorage = false
+                            database = null
+                            openDatabase = null
+                            closingDatabase = false
+                        }
+                    }
+                }
+
+                if (!WindowsDesktop.isWindows && currentDatabase != null) {
                     MenuBar {
                         Menu("数据库") {
                             Item("备份与恢复", enabled = !closingDatabase && !updateState.installing) {
-                                if (closingDatabase || updates.state.value.installing) return@Item
-                                closingDatabase = true
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { currentDatabase.close() }
-                                    } finally {
-                                        autoOpenStorage = false
-                                        database = null
-                                        openDatabase = null
-                                        closingDatabase = false
-                                    }
-                                }
+                                openBackupAndRestore()
                             }
                         }
                     }
@@ -387,6 +394,7 @@ private fun runPrimary(instance: SingleInstance) {
                         } else if (showWelcome) {
                             WelcomeNavHost(
                                 onEnterApp = { showWelcome = false },
+                                onBackupAndRestore = if (WindowsDesktop.isWindows) ::openBackupAndRestore else null,
                                 updates = updates,
                                 onInstallUpdate = installUpdate,
                             )

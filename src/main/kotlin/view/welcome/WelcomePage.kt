@@ -27,6 +27,7 @@ internal fun WelcomeNavHost(
     onEnterApp: () -> Unit,
     updates: UpdateCoordinator? = null,
     onInstallUpdate: () -> Unit = {},
+    onBackupAndRestore: (() -> Unit)? = null,
 ) {
     var currentScreen by remember { mutableStateOf(WelcomeScreen.HOME) }
     val updateState = updates?.state?.collectAsState()?.value
@@ -54,6 +55,7 @@ internal fun WelcomeNavHost(
         when (screen) {
             WelcomeScreen.HOME -> WelcomeHomePage(
                 onEnter = onEnterApp,
+                onBackupAndRestore = onBackupAndRestore,
                 onConfig = showConfig,
                 onAbout = { currentScreen = WelcomeScreen.ABOUT },
                 version = version,
@@ -87,6 +89,7 @@ internal fun WelcomeNavHost(
 private fun WelcomeHomePage(
     onEnter: () -> Unit,
     onConfig: () -> Unit,
+    onBackupAndRestore: (() -> Unit)?,
     onAbout: () -> Unit,
     version: String,
     hasUpdate: Boolean,
@@ -140,6 +143,15 @@ private fun WelcomeHomePage(
                         fontSize = 24.sp
                     )
                 }
+            }
+        }
+
+        if (onBackupAndRestore != null) {
+            TextButton(
+                onClick = onBackupAndRestore,
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+            ) {
+                Text("备份与恢复")
             }
         }
 

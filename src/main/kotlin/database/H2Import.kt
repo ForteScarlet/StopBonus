@@ -1,5 +1,8 @@
 package database
 
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -24,11 +27,25 @@ internal fun <T> withLegacyDatabase(path: Path, block: (Connection) -> T): T {
     return DriverManager.getConnection("jdbc:h2:file:$base;IFEXISTS=TRUE;ACCESS_MODE_DATA=r").use(block)
 }
 
-internal fun snapshotLegacy(source: Path, backup: Path): String = withLegacyDatabase(source) {
-    val digest = sha256(source)
-    Files.copy(source, backup)
+// H2 只读连接会拒绝带有残留 .lock.db 的旧库。直接锁定数据文件，仅用 H2 打开备份。
+internal fun <T> withLegacySource(source: Path, block: (FileChannel) -> T): T {
+    require(source.fileName.toString().endsWith(".mv.db")) { "请选择 H2 的 .mv.db 文件" }
+    return FileChannel.open(source).use { channel ->
+        val lock = try {
+            channel.tryLock(0, Long.MAX_VALUE, true)
+        } catch (_: OverlappingFileLockException) {
+            null
+        }
+        checkNotNull(lock) { "旧数据库正被占用，请退出旧版应用（包括托盘）后重试" }
+        lock.use { block(channel) }
+    }
+}
+
+internal fun snapshotLegacy(source: Path, backup: Path): String = withLegacySource(source) { channel ->
+    val digest = sha256(channel)
+    Files.copy(Channels.newInputStream(channel.position(0)), backup)
     forceFile(backup)
-    check(digest == sha256(backup) && digest == sha256(source)) { "旧库在备份期间发生变化，请退出旧应用后重试" }
+    check(digest == sha256(backup) && digest == sha256(channel)) { "旧库在备份期间发生变化，请退出旧应用后重试" }
     digest
 }
 

@@ -148,6 +148,39 @@ class StorageMigrationTest {
         }
     }
 
+    @Test
+    fun staleLegacyLockDoesNotBlockMigration() {
+        val source = createLegacy(temporary.newFolder("legacy").toPath(), withRemark = true)
+        val marker = source.resolveSibling(source.fileName.toString().removeSuffix(".mv.db") + ".lock.db")
+        Files.writeString(marker, "method=file\n")
+        val digest = sha256(source)
+        StorageManager(temporary.newFolder("current").toPath(), listOf(source)).use { storage ->
+            assertEquals(1L, storage.stage(source, ZoneId.of("UTC"), OverlapResolution.REQUIRE_CONFIRMATION).records)
+            storage.activate()
+            assertEquals(StorageStatus.Active(null), storage.inspect())
+        }
+        assertEquals(digest, sha256(source))
+        assertEquals("method=file\n", Files.readString(marker))
+    }
+
+    @Test
+    fun openLegacyWriterBlocksBackupAndActivation() {
+        val source = createLegacy(temporary.newFolder("legacy").toPath(), withRemark = true)
+        StorageManager(temporary.newFolder("current").toPath(), listOf(source)).use { storage ->
+            connectLegacyForTest(source).use {
+                assertFailsWith<IllegalStateException> {
+                    storage.stage(source, ZoneId.of("UTC"), OverlapResolution.REQUIRE_CONFIRMATION)
+                }
+            }
+            storage.stage(source, ZoneId.of("UTC"), OverlapResolution.REQUIRE_CONFIRMATION)
+            connectLegacyForTest(source).use {
+                val failure = assertFailsWith<IllegalStateException> { storage.activate() }
+                assertTrue(failure.message.orEmpty().contains("占用"))
+            }
+            assertIs<StorageStatus.Pending>(storage.inspect())
+        }
+    }
+
     private fun createLegacy(directory: Path, withRemark: Boolean): Path {
         val path = directory.resolve(LEGACY_FILE_NAME)
         val remark = if (withRemark) ", REMARK VARCHAR(500) NOT NULL" else ""
