@@ -389,7 +389,7 @@ private fun MigrationExplanation() {
         if (expanded) {
             StorageCard {
                 Text(
-                    "新版 StopBonus 用 SQLite 保存本地数据。你可以在「数据库 → 备份与恢复」中创建完整备份，换电脑时也可以用这份备份恢复数据。",
+                    "新版 StopBonus 用 SQLite 保存本地数据。你可以在「备份与恢复」中创建完整备份，换电脑时也可以用这份备份恢复数据。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
