@@ -10,13 +10,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,11 +35,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import common.DateTimeFormatters
 import config.BuildConfig
 import config.LocalAppConfig
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.delay
 import update.UpdateCoordinator
 import update.UpdateState
-import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun VersionLabel(
@@ -74,8 +84,6 @@ internal fun UpdateSettings(
     settingsEdited: Boolean,
 ) {
     val uriHandler = LocalUriHandler.current
-    val zone = LocalAppConfig.current.zoneId
-    val formatter = remember(zone) { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone) }
     var downloadError by remember { mutableStateOf(false) }
     val canInstall = updates.canInstall
 
@@ -97,7 +105,7 @@ internal fun UpdateSettings(
             Text("上次发现的新版本 ${state.newer.label}", style = MaterialTheme.typography.bodySmall)
         }
         state.checkedAt?.let {
-            Text("上次成功检查 ${formatter.format(it)}", style = MaterialTheme.typography.bodySmall)
+            LastSuccessfulCheck(it)
         }
         state.checkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -149,6 +157,34 @@ internal fun UpdateSettings(
                 enabled = !locked,
                 modifier = Modifier.semantics { contentDescription = "启动时自动检查更新" },
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LastSuccessfulCheck(checkedAt: Instant) {
+    val clock = LocalAppConfig.current.clock
+    val checked = checkedAt.atZone(clock.zone).toLocalDateTime()
+    fun label(now: Instant) = DateTimeFormatters.formatRelativeDateTime(checkedAt, now, clock.zone)
+    val relative by produceState(label(clock.instant()), checkedAt, clock) {
+        while (true) {
+            val now = clock.instant()
+            value = label(now)
+            // 从检查时刻起按整分钟刷新，重新打开设置页也能对齐下一次变化。
+            val elapsedMillis = Duration.between(checkedAt, now).toMillis()
+            delay(60_000L - Math.floorMod(elapsedMillis, 60_000L))
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("上次成功检查", style = MaterialTheme.typography.bodySmall)
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(DateTimeFormatters.formatDateTime(checked)) } },
+            state = rememberTooltipState(),
+            focusable = false,
+        ) {
+            Text(relative, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

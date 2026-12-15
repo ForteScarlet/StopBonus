@@ -128,7 +128,7 @@ compose.desktop {
         args("--win-shortcut-prompt")
 
         nativeDistributions {
-            modules("java.sql", "java.naming", "java.net.http")
+            modules("jdk.localedata", "java.sql", "java.naming", "java.net.http")
 
             targetFormats(
                 TargetFormat.Dmg, TargetFormat.Deb,

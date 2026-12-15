@@ -1,93 +1,77 @@
 package common
 
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
+import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.*
 
-/**
- * 日期时间格式化工具
- *
- * 提供人类友好的日期格式化方法
- */
 object DateTimeFormatters {
+    private val formatLocale: Locale get() = Locale.getDefault(Locale.Category.FORMAT)
 
-    private val dateFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
-    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    // 如需本地化相对日期，可使用 ICU4J（com.ibm.icu:icu4j）的 RelativeDateTimeFormatter。
+    // 由应用选择单位和偏移量，过去用负数。以中文为例，调用
+    // RelativeDateTimeFormatter.getInstance(locale).format(-1.0, RelativeDateTimeUnit.DAY)
+    // 可得到“昨天”，改用 formatNumeric 则得到“1天前”。“半年前”等特殊措辞仍需单独处理。
+    // 当前仅使用中文相对日期，暂不引入 ICU4J 及其语言数据。
 
-    /**
-     * 人类友好的相对日期格式化
-     *
-     * @param targetDate 目标日期
-     * @param referenceDate 参考日期（通常为今天）
-     * @return "今天"、"昨天"、"前天"、"X天前"、"X周前"、"X个月前"、或完整日期
-     */
+    /** 按日历日、整月和整年显示相对日期。未来日期使用本地化的完整日期。 */
     fun formatRelativeDate(
         targetDate: LocalDate,
         referenceDate: LocalDate,
-        locale: Locale? = null,
+        locale: Locale = formatLocale,
     ): String {
-        val daysDiff = ChronoUnit.DAYS.between(targetDate, referenceDate)
-        val monthsDiff = ChronoUnit.MONTHS.between(targetDate, referenceDate)
-
+        val days = ChronoUnit.DAYS.between(targetDate, referenceDate)
         return when {
-            daysDiff < 0L -> formatDate(targetDate, locale) // 未来日期显示完整格式
-            daysDiff == 0L -> "今天"
-            daysDiff == 1L -> "昨天"
-            daysDiff == 2L -> "前天"
-            daysDiff in 3L..6L -> "${daysDiff}天前"
-            daysDiff in 7L..13L -> "1周前"
-            daysDiff in 14L..20L -> "2周前"
-            daysDiff in 21L..29L -> "3周前"
-            monthsDiff == 1L -> "1个月前"
-            monthsDiff == 2L -> "2个月前"
-            monthsDiff == 3L -> "3个月前"
-            monthsDiff in 4L..5L -> "${monthsDiff}个月前"
-            monthsDiff in 6L..8L -> "半年前"
-            monthsDiff in 9L..11L -> "约1年前"
-            else -> targetDate.format(dateFormatter)
+            days < 0 -> formatDate(targetDate, locale)
+            days == 0L -> "今天"
+            days == 1L -> "昨天"
+            days == 2L -> "前天"
+            days < 7 -> "${days}天前"
+            days < 28 -> "${days / 7}周前"
+            else -> formatMonthsAgo(targetDate, referenceDate)
         }
     }
 
-    /**
-     * 格式化时间（24小时制，无秒）
-     *
-     * @param time 时间
-     * @return 本地化格式的时间字符串
-     */
-    fun formatTime(time: LocalTime, locale: Locale? = null): String {
-        return DateTimeFormatter
-            .ofLocalizedTime(FormatStyle.SHORT)
-            .withLocale(locale ?: Locale.getDefault())
-            .format(time)
+    private fun formatMonthsAgo(target: LocalDate, reference: LocalDate): String {
+        val calendarMonths = ChronoUnit.MONTHS.between(YearMonth.from(target), YearMonth.from(reference))
+        // 当月没有对应日期时，以月末为满月日。
+        val months = if (target.plusMonths(calendarMonths) > reference) calendarMonths - 1 else calendarMonths
+        return when {
+            months == 0L -> "4周前"
+            calendarMonths == 1L -> "上个月"
+            months == 6L -> "半年前"
+            months < 12 -> "${months}个月前"
+            else -> "${months / 12}年前"
+        }
     }
 
-    /**
-     * 格式化日期为中文格式
-     *
-     * @param date 日期
-     * @return 本地化格式的日期字符串
-     */
-    fun formatDate(date: LocalDate, locale: Locale? = null): String {
-        return DateTimeFormatter
-            .ofLocalizedDate(FormatStyle.LONG)
-            .withLocale(locale ?: Locale.getDefault())
-            .format(date)
+    /** 过去 24 小时内显示经过的时间，更早的记录按指定时区显示相对日期和当地时间。 */
+    fun formatRelativeDateTime(
+        target: Instant,
+        reference: Instant,
+        zoneId: ZoneId,
+        locale: Locale = formatLocale,
+    ): String {
+        val elapsed = Duration.between(target, reference)
+        if (elapsed.isNegative) return formatDateTime(target.atZone(zoneId).toLocalDateTime(), locale)
+        if (elapsed.toMinutes() == 0L) return "刚刚"
+        if (elapsed.toHours() == 0L) return "${elapsed.toMinutes()}分钟前"
+        if (elapsed.toDays() == 0L) return "${elapsed.toHours()}小时前"
+
+        val checked = target.atZone(zoneId)
+        val date = formatRelativeDate(checked.toLocalDate(), reference.atZone(zoneId).toLocalDate(), locale)
+        return "$date ${formatTime(checked.toLocalTime(), locale)}"
     }
 
-    /**
-     * 格式化日期时间为友好格式
-     *
-     * @param dateTime 日期时间
-     * @return 本地化格式的日期时间字符串
-     */
-    fun formatDateTime(dateTime: LocalDateTime, locale: Locale? = null): String {
-        return DateTimeFormatter
-            .ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT)
-            .withLocale(locale ?: Locale.getDefault())
+    fun formatTime(time: LocalTime, locale: Locale = formatLocale): String =
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(time)
+
+    fun formatDate(date: LocalDate, locale: Locale = formatLocale): String =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(date)
+
+    fun formatDateTime(dateTime: LocalDateTime, locale: Locale = formatLocale): String =
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT)
+            .withLocale(locale)
             .format(dateTime)
-    }
 }
