@@ -106,6 +106,7 @@ internal class SingleInstance private constructor(
                 val channel = FileChannel.open(lockPath, CREATE, WRITE, NOFOLLOW_LINKS)
                 var primary = false
                 try {
+                    WindowsDesktop.ensurePrivateFile(lockPath)
                     if (channel.tryLock() != null) {
                         val instance = publish(channel, endpointPath, session)
                         primary = true
@@ -146,6 +147,7 @@ internal class SingleInstance private constructor(
                     .put(token)
                 val temporary = Files.createTempFile(endpointPath.parent, "endpoint-", ".tmp")
                 try {
+                    WindowsDesktop.ensurePrivateFile(temporary)
                     Files.write(temporary, endpoint.array())
                     Files.move(temporary, endpointPath, ATOMIC_MOVE)
                 } finally {
