@@ -18,27 +18,33 @@ data class TimezoneInfo(
  */
 @Serializable
 data class AppConfig(
+    /**
+     * 记录使用的时区 ID，值为 [DEFAULT_TIMEZONE] 时跟随系统。
+     */
     val timezone: String = DEFAULT_TIMEZONE,
     val autoCheckUpdates: Boolean = true,
 ) {
     /**
-     * 获取 ZoneId，带容错机制
-     * 如果时区字符串无效，降级为默认时区 Asia/Shanghai
+     * 返回记录使用的时区。选择跟随系统或配置无效时使用系统默认时区。
      */
-    fun zoneId(): ZoneId = runCatching {
-        ZoneId.of(timezone)
-    }.getOrElse {
-        ZoneId.of(DEFAULT_TIMEZONE)
+    fun zoneId(): ZoneId = if (timezone == DEFAULT_TIMEZONE) {
+        ZoneId.systemDefault()
+    } else {
+        runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() }
     }
 
     companion object {
-        const val DEFAULT_TIMEZONE = "Asia/Shanghai"
+        /**
+         * 表示跟随系统时区的配置值。
+         */
+        const val DEFAULT_TIMEZONE = "system"
         val DEFAULT = AppConfig()
 
         /**
          * 时区ID到中文名称的映射
          */
         private val TIMEZONE_DISPLAY_NAMES = mapOf(
+            DEFAULT_TIMEZONE to "跟随系统",
             "Asia/Shanghai" to "中国 - 上海 (UTC+8)",
             "Asia/Tokyo" to "日本 - 东京 (UTC+9)",
             "Asia/Seoul" to "韩国 - 首尔 (UTC+9)",
@@ -55,6 +61,7 @@ data class AppConfig(
          * 常用时区列表（以亚洲时区为主），包含本地化显示名称
          */
         val AVAILABLE_TIMEZONES: List<TimezoneInfo> = listOf(
+            DEFAULT_TIMEZONE,
             "Asia/Shanghai",
             "Asia/Tokyo",
             "Asia/Seoul",

@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.PopupProperties
-import common.DateTimeFormatters
 import common.Emojis
 import common.Limits
 import config.LocalAppConfig
@@ -41,6 +40,8 @@ import view.common.StopBonusOutlinedButton
 import view.common.StopBonusTextButton
 import java.time.Duration
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 
 /**
@@ -178,10 +179,14 @@ private fun AccountHome(state: PageViewState) {
         remarkValue = ""
     }
 
-    fun displayInstant(value: Instant?): String {
-        val local = value?.atZone(zoneId)?.toLocalDateTime() ?: return ""
-        return DateTimeFormatters.formatDateTime(local)
+    val recordFormatter = remember(zoneId) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.MEDIUM).withZone(zoneId)
     }
+
+    /**
+     * 按系统地区格式和记录时区显示精确到秒的时间，未选择时返回空字符串。
+     */
+    fun displayInstant(value: Instant?): String = value?.let(recordFormatter::format).orEmpty()
 
     val duration = if (startInstant != null && endInstant != null) {
         Duration.between(startInstant, endInstant)
@@ -367,15 +372,6 @@ private fun AccountHome(state: PageViewState) {
                         endInstant = selected
                     }
                 },
-                onUseNow = {
-                    val current = environment.sampleNow().instant.truncatedTo(ChronoUnit.SECONDS)
-                    if (field == RecordTimeField.Start) {
-                        startInstant = current
-                        endInstant = null
-                    } else {
-                        endInstant = current
-                    }
-                },
                 onClear = {
                     if (field == RecordTimeField.Start) {
                         startInstant = null
@@ -432,13 +428,11 @@ private fun RecordTimePickerButton(
 }
 
 /**
- * 业务页以对话框承载无容器的即时选择面板。
- *
- * 面板本身不内置确认、清空或“现在”动作；这些动作均由此业务容器提供，可按相同
- * 方式替换为 Popup、抽屉或独立窗口。
+ * 编辑记录的开始或结束时间，点击“完成”时通过 [onValueChange] 提交有效时刻。
+ * 清空会立即生效，直接关闭则放弃本次编辑。
  */
 @Composable
-private fun RecordTimePickerDialog(
+internal fun RecordTimePickerDialog(
     field: RecordTimeField,
     value: Instant?,
     environment: PickerEnvironment,
@@ -446,10 +440,20 @@ private fun RecordTimePickerDialog(
     dateConstraints: DateConstraints,
     constraints: InstantConstraints,
     onValueChange: (Instant) -> Unit,
-    onUseNow: () -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var initial by remember { mutableStateOf(value ?: environment.sampleNow().instant.truncatedTo(ChronoUnit.SECONDS)) }
+    var reset by remember { mutableIntStateOf(0) }
+    var candidate by remember { mutableStateOf<Instant?>(initial) }
+    val selected = candidate
+    val now = environment.sampleNow()
+    val error = if (selected == null) {
+        "请填写完整且有效的日期和时间"
+    } else {
+        val result = validateInstant(selected, constraints, now)
+        if (result is ValidationResult.Invalid) PickerStrings.forLocale(environment.locale).message(result.issue) else null
+    }
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
     Dialog(onDismissRequest = onDismiss) {
@@ -464,23 +468,21 @@ private fun RecordTimePickerDialog(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    AnimatedContent(
-                        targetState = value,
-                        label = "已选时间过渡",
-                    ) {
-                        Text(
-                            text = (if (field == RecordTimeField.Start) "选择开始时间" else "选择结束时间"),
-                            style = MaterialTheme.typography.titleLarge,
+                    Text(
+                        text = if (field == RecordTimeField.Start) "选择开始时间" else "选择结束时间",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    key(reset) {
+                        InstantPickerPanel(
+                            value = initial,
+                            onValueChange = { candidate = it },
+                            onInvalidDraft = { candidate = null },
+                            environment = environment,
+                            format = format,
+                            dateConstraints = dateConstraints,
                         )
                     }
-                    InstantPickerPanel(
-                        value = value,
-                        onValueChange = onValueChange,
-                        environment = environment,
-                        format = format,
-                        dateConstraints = dateConstraints,
-                        constraints = constraints,
-                    )
+                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -492,8 +494,20 @@ private fun RecordTimePickerDialog(
                                 onDismiss()
                             },
                         ) { Text("清空") }
-                        StopBonusTextButton(onClick = onUseNow) { Text("现在") }
-                        StopBonusElevatedButton(onClick = onDismiss) { Text("完成") }
+                        StopBonusTextButton(onClick = {
+                            initial = environment.sampleNow().instant.truncatedTo(ChronoUnit.SECONDS)
+                            reset++
+                            candidate = initial
+                        }) { Text("现在") }
+                        StopBonusElevatedButton(
+                            enabled = error == null,
+                            onClick = {
+                                if (selected != null && error == null) {
+                                    onValueChange(selected)
+                                    onDismiss()
+                                }
+                            },
+                        ) { Text("完成") }
                     }
                 }
             }
