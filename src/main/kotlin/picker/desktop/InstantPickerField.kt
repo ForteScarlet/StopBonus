@@ -308,6 +308,10 @@ fun InstantPickerPanel(
      * 可替换的日历与时间编辑器槽位。
      */
     slots: DateTimePickerSlots = DateTimePickerDefaults.slots(),
+    /**
+     * 输入不完整或无法确定唯一合法时刻时，通知容器撤销待提交的值。
+     */
+    onInvalidDraft: () -> Unit = {},
 ) {
     val activeStyle = effectiveStyle(style)
     val localValue = value?.atZone(environment.zoneId)?.toLocalDateTime()
@@ -321,15 +325,17 @@ fun InstantPickerPanel(
         onDraftChange = { next ->
             draft = next
             val local = (resolveDraft(next, format, environment.locale) as? ParseResult.Parsed)?.value
-                ?: return@DateTimeDraftEditorContent
+                ?: return@DateTimeDraftEditorContent onInvalidDraft()
             val resolution = resolveInstant(local, environment.zoneId)
             val candidate = (resolution as? InstantResolution.Unique)?.candidate?.instant
-                ?: return@DateTimeDraftEditorContent
+                ?: return@DateTimeDraftEditorContent onInvalidDraft()
             if (
                 validateDate(local.toLocalDate(), dateConstraints, now) is ValidationResult.Valid &&
                 validateInstant(candidate, constraints, now) is ValidationResult.Valid
             ) {
                 onValueChange(candidate)
+            } else {
+                onInvalidDraft()
             }
         },
         environment = environment,
